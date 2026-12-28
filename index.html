@@ -1,4 +1,6 @@
 ﻿<!DOCTYPE html>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a5632">
 <html lang="ar" dir="rtl"><head>
 <script>
 (function() {
@@ -1116,4 +1118,12 @@ setTimeout(function(){var c=remItems().filter(function(x){return x.d<=0}).length
 </script>
 
 
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js');
+    });
+  }
+</script>
+        
 </body></html>
