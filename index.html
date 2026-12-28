@@ -6,6 +6,8 @@
 <title>مدوّن الاجتماعات</title>
 <meta name="claude:search" content="تطبيق عربي لتدوين نقاط الاجتماعات والمناقشات. يمكن إضافة نقاط وملاحظات وقرارات وإجراءات مع تحديد المسؤول والإدارة، مع بحث وتصفية وإحصائيات وإملاء صوتي. تصميم بسيط بالعربية من اليمين لليسار.">
 <meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f766e">
 <style>
 :root{--bg:#f1f5f9;--card:#fff;--tx:#0f172a;--mut:#64748b;--bd:#e2e8f0;--pri:#0f766e;--pri2:#115e59;--dng:#dc2626}
 *{box-sizing:border-box}
@@ -19,6 +21,10 @@ header{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;padding
 header .btn{background:#ffffff22;color:#fff;border-color:#fff5}
 header .btn:hover{background:#ffffff44}
 header select{border-radius:8px;padding:6px;background:#fff;color:#000;border:0;max-width:150px}
+.sync-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:4px 9px;border-radius:20px;background:#ffffff22;color:#fff;border:1px solid #fff4;cursor:pointer;white-space:nowrap}
+.sync-pill.ok{background:#16a34a;border-color:#15803d}
+.sync-pill.busy{background:#d97706;border-color:#b45309}
+.sync-pill.err{background:#dc2626;border-color:#b91c1c}
 .btn.p{background:var(--pri);color:#fff;border-color:var(--pri)}.btn.p:hover{background:var(--pri2)}
 .btn.d{color:var(--dng)}
 .ib{border:0;background:none;cursor:pointer;padding:4px;border-radius:6px;color:var(--mut);display:inline-flex}
@@ -79,6 +85,7 @@ textarea{resize:vertical;min-height:52px}
 <body>
 <header>
   <input id="appName" type="text" aria-label="اسم التطبيق">
+  <button id="syncStatus" class="sync-pill" data-act="syncNow" title="اضغط لسحب آخر التحديثات من Google Sheets">⏳ جاري المزامنة...</button>
   <div class="tools">
     <select id="lang" title="لغة الإملاء الصوتي">
       <option value="ar-EG">العربية - مصر</option>
@@ -120,6 +127,71 @@ textarea{resize:vertical;min-height:52px}
 <script>
 (function(){
 "use strict";
+var API_URL = "https://script.google.com/macros/s/AKfycbxFw0MDaNjbau4SMxehbUbSpF6IvHmJG9Rr8FmBY0k7zugyiz4KOzBmjgjgpkHjT4IO/exec";
+var syncT = null, isSyncing = false;
+
+function setSyncUI(cls, txt){
+  var el = document.getElementById("syncStatus");
+  if(!el) return;
+  el.className = "sync-pill" + (cls ? " " + cls : "");
+  el.textContent = txt;
+}
+
+function pullFromCloud(silent){
+  if(!API_URL) return;
+  setSyncUI("busy", "⏳ جاري التحديث...");
+  fetch(API_URL + "?t=" + Date.now())
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      if(res && res.ok && res.data && valid(res.data)){
+        var prevId = D && D.currentId;
+        D = res.data;
+        if(prevId && D.sessions.some(function(s){return s.id === prevId;})){
+          D.currentId = prevId;
+        }
+        store.set(JSON.stringify(D));
+        renderAll();
+        setSyncUI("ok", "☁️ متزامن");
+        if(!silent) toast("تم سحب آخر البيانات من Google Sheets ✓");
+      } else {
+        setSyncUI("err", "⚠️ خطأ مزامنة");
+        if(!silent) toast("تعذّر قراءة البيانات من السحابة", true);
+      }
+    })
+    .catch(function(){
+      setSyncUI("err", "⚠️ غير متصل");
+      if(!silent) toast("تأكد من اتصال الإنترنت للمزامنة", true);
+    });
+}
+
+function pushToCloud(){
+  if(!API_URL) return;
+  clearTimeout(syncT);
+  setSyncUI("busy", "⏳ جاري الحفظ...");
+  syncT = setTimeout(function(){
+    if(isSyncing){ pushToCloud(); return; }
+    isSyncing = true;
+    fetch(API_URL, {
+      method: "POST",
+      headers: {"Content-Type": "text/plain;charset=utf-8"},
+      body: JSON.stringify(D)
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      isSyncing = false;
+      if(res && res.ok){
+        setSyncUI("ok", "☁️ تم الحفظ");
+      } else {
+        setSyncUI("err", "⚠️ فشل الحفظ");
+      }
+    })
+    .catch(function(){
+      isSyncing = false;
+      setSyncUI("err", "⚠️ غير متصل");
+    });
+  }, 800);
+}
+
 var $=function(s){return document.querySelector(s)};
 var uid=function(){return Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3)};
 var esc=function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
@@ -152,7 +224,7 @@ function load(){
   D=d;
 }
 function valid(d){return d&&Array.isArray(d.sessions)&&d.sessions.length&&Array.isArray(d.owners)&&Array.isArray(d.depts)}
-function save(){clearTimeout(saveT);saveT=setTimeout(function(){store.set(JSON.stringify(D));if(fh)writeAuto()},150)}
+function save(){clearTimeout(saveT);saveT=setTimeout(function(){store.set(JSON.stringify(D));if(fh)writeAuto();pushToCloud();},150)}
 function cur(){for(var i=0;i<D.sessions.length;i++)if(D.sessions[i].id===D.currentId)return D.sessions[i];D.currentId=D.sessions[0].id;return D.sessions[0]}
 function pt(id){var c=cur().points;for(var i=0;i<c.length;i++)if(c[i].id===id)return c[i]}
 function nt(p,id){for(var i=0;i<p.notes.length;i++)if(p.notes[i].id===id)return p.notes[i]}
@@ -351,6 +423,7 @@ document.addEventListener("click",function(e){
   var b=e.target.closest("[data-act]");if(!b)return;
   var a=b.dataset.act,pe=b.closest("[data-pid]"),ne=b.closest("[data-nid]"),p=pe?pt(pe.dataset.pid):null,n=(p&&ne)?nt(p,ne.dataset.nid):null,s=cur();
   switch(a){
+    case "syncNow":pullFromCloud(false);break;
     case "mic":startVoice(b);break;
     case "stopVoice":stopVoice();break;
     case "sess":D.currentId=b.dataset.id;editN=null;save();renderSessions();renderMeta();renderStats();renderPoints();break;
@@ -448,7 +521,6 @@ function renderBk(){
     if(days===null||days>=7)parts.push('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:#b45309"><span style="flex:1">⚠️ '+(days===null?"لم تأخذ نسخة احتياطية بعد":"آخر نسخة احتياطية منذ "+days+" يوم")+'</span><button class="btn" data-act="backup">نسخ احتياطي الآن</button></div>');
     if(fhPending)parts.push('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">الحفظ التلقائي متوقف حتى تسمح به من جديد</span><button class="btn p" data-act="autoResume">استئناف الحفظ التلقائي</button></div>');
     else if(sup)parts.push('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1;font-size:13px;color:var(--mut)">اختر ملفاً داخل مجلد Google Drive أو OneDrive على جهازك ليتم حفظ النسخة تلقائياً عند كل تعديل.</span><button class="btn p" data-act="autoOn">تفعيل الحفظ التلقائي</button></div>');
-    else parts.push('<small style="color:var(--mut)">الحفظ التلقائي يحتاج Chrome أو Edge على الكمبيوتر مع فتح الملف مباشرة (ليس داخل Claude). على الموبايل استخدم «نسخ احتياطي» ثم «مشاركة».</small>');
   }
   el.innerHTML=parts.length?'<div class="card" style="display:flex;flex-direction:column;gap:8px">'+parts.join("")+'</div>':"";
 }
@@ -483,8 +555,16 @@ function renderRem(){var it=remItems(),el=$("#rem"),canN=window.Notification&&No
 function checkNotif(){if(!window.Notification||Notification.permission!=="granted"||!D)return;var it=remItems().filter(function(x){return x.d<=0});if(!it.length||notifDay===today())return;notifDay=today();try{new Notification("تذكير بالمتابعة",{body:"لديك "+it.length+" بند يحتاج متابعة اليوم أو متأخر"})}catch(e){}}
 setInterval(checkNotif,60000);
 load();renderAll();startBk();
+pullFromCloud(true);
 setTimeout(function(){var c=remItems().filter(function(x){return x.d<=0}).length;if(c)toast("🔔 لديك "+c+" بند متابعة اليوم أو متأخر");checkNotif()},1200);
 })();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js');
+    });
+  }
 </script>
 </body>
 </html>
