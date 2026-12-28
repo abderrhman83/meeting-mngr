@@ -528,4 +528,252 @@ function pullCloud(silent){
  }
  setSyncStatus("ok","محدّث وآمن ✓ ("+new Date().toLocaleTimeString("ar-EG")+")");
  if(!silent)toast("تم الدمج والتحديث بأمان ✓");
- }).catch(function
+ }).catch(function(){
+ setSyncStatus("err","تعذّر الاتصال بالسحابة");
+ });
+}
+function cur(){for(var i=0;i<D.sessions.length;i++)if(D.sessions[i].id===D.currentId)return D.sessions[i];D.currentId=D.sessions[0].id;return D.sessions[0]}
+function pt(id){var c=cur().points;for(var i=0;i<c.length;i++)if(c[i].id===id)return c[i]}
+function nt(p,id){for(var i=0;i<p.notes.length;i++)if(p.notes[i].id===id)return p.notes[i]}
+function toast(m,err){var e=document.createElement("div");e.className="toast"+(err?" err":"");e.textContent=m;$("#toasts").appendChild(e);setTimeout(function(){e.remove()},err?5000:2600)}
+
+function opts(list,sel,ph){
+ var h='<option value="">'+esc(ph)+'</option>',found=!sel;
+ list.forEach(function(x){h+='<option value="'+esc(x)+'"'+(x===sel?" selected":"")+'>'+esc(x)+'</option>';if(x===sel)found=true});
+ if(!found)h+='<option value="'+esc(sel)+'" selected>'+esc(sel)+'</option>';
+ return h;
+}
+function typeOpts(sel,ph){var h=ph?'<option value="">'+ph+'</option>':"";Object.keys(TYPES).forEach(function(k){h+='<option value="'+k+'"'+(k===sel?" selected":"")+'>'+TYPES[k][0]+'</option>'});return h}
+function micBtn(){return '<button class="mic" data-act="mic" title="إملاء صوتي" type="button">'+ic("mic")+'</button>'}
+
+function renderStatic(){
+ $("#appName").value=D.appName;document.title=D.appName;$("#lang").value=D.lang||"ar-EG";
+ var b={syncSettings:["lock","الربط"],syncNow:["sync","مزامنة"],manage:["users","القوائم"],exportDoc:["file","Word"],exportXls:["file","Excel"],backup:["down","نسخ"],restore:["up","استعادة"]};
+ document.querySelectorAll("header .btn").forEach(function(el){var k=el.dataset.act;if(b[k])el.innerHTML=ic(b[k][0])+"<span>"+b[k][1]+"</span>"});
+ $("#bNew").innerHTML=ic("plus")+" اجتماع جديد";$("#bAdd").innerHTML=ic("plus")+" إضافة";$("#bStop").innerHTML=ic("stop")+" إيقاف";
+ document.querySelector('.fld .mic[data-act="mic"]').innerHTML=ic("mic");
+}
+function renderSessions(){
+ $("#sessions").innerHTML=D.sessions.map(function(s){return '<button class="chip'+(s.id===D.currentId?" on":"")+'" data-act="sess" data-id="'+s.id+'">'+esc(s.title||"بدون عنوان")+'</button>'}).join("")+
+ '<button class="chip" data-act="delSess" title="حذف الاجتماع الحالي" style="color:var(--danger)">'+ic("trash")+'</button>';
+}
+function renderMeta(){
+ var s=cur();
+ $("#meta").innerHTML='<div class="row"><div><label>عنوان الاجتماع / المناقشة</label><div class="fld"><input type="text" data-f="title" value="'+esc(s.title)+'">'+micBtn()+'</div></div>'+
+ '<div style="flex:0 1 190px"><label>تاريخ الاجتماع</label><input type="date" data-f="date" value="'+esc(s.date)+'"></div></div>'+
+ '<div class="row" style="margin-top:10px"><div><label>الحضور</label><div class="fld"><input type="text" data-f="attendees" value="'+esc(s.attendees)+'" placeholder="اكتب الأسماء أو اخترها من القائمة">'+micBtn()+'</div></div>'+
+ '<div style="flex:0 1 210px"><label>إضافة حاضر من القائمة</label><select id="pick">'+opts(D.owners,"","اختر اسماً...")+'</select></div></div>';
+}
+function renderStats(){
+ var c={p:0,decision:0,action:0,mod:0},s=cur();c.p=s.points.length;
+ s.points.forEach(function(p){p.notes.forEach(function(n){if(c[n.type]!=null)c[n.type]++})});
+ var it=[["نقاط النقاش",c.p,"#0f766e"],["القرارات",c.decision,"#16a34a"],["الإجراءات",c.action,"#2563eb"],["تعديلات الإجراءات",c.mod,"#d97706"]];
+ $("#stats").innerHTML=it.map(function(x){return '<div class="st" style="--sc:'+x[2]+'"><b>'+x[1]+'</b><span>'+x[0]+'</span></div>'}).join("");
+}
+function renderFilters(){
+ $("#fType").innerHTML=typeOpts(F.type,"كل الأنواع");
+ $("#fOwner").innerHTML=opts(D.owners,F.owner,"كل المسؤولين");
+ $("#fDept").innerHTML=opts(D.depts,F.dept,"كل الإدارات");
+}
+function active(){return F.q||F.type||F.owner||F.dept}
+function clearFilters(){F={q:"",type:"",owner:"",dept:""};$("#q").value="";renderFilters()}
+function match(n){
+ if(F.type&&n.type!==F.type)return false;if(F.owner&&n.owner!==F.owner)return false;if(F.dept&&n.dept!==F.dept)return false;
+ if(F.q&&(n.text||"").toLowerCase().indexOf(F.q.toLowerCase())<0)return false;return true;
+}
+function noteHtml(p,n){
+ var t=TYPES[n.type]||TYPES.note,ed=editN===n.id;
+ return '<div class="note'+(n.done?" done":"")+'" data-nid="'+n.id+'" style="--c:'+t[1]+'"><div class="nh"><span class="badge" style="background:'+t[1]+'">'+t[0]+'</span>'+
+ '<button class="st-btn'+(n.done?" ok":"")+'" data-act="toggle">'+(n.done?"تم التنفيذ ✓":"قيد التنفيذ")+'</button><span style="flex:1"></span>'+
+ '<button class="ib" data-act="editNote" title="تعديل">'+ic("edit")+'</button><button class="ib d" data-act="delNote" title="حذف">'+ic("trash")+'</button></div>'+
+ (ed?'<div class="fld" style="margin:8px 0"><textarea data-edit>'+esc(n.text)+'</textarea>'+micBtn()+'</div><div style="margin-bottom:8px;display:flex;gap:8px"><button class="btn p" data-act="saveNote">'+ic("check")+' حفظ</button><button class="btn" data-act="cancelNote">إلغاء</button></div>':'<div class="nt">'+esc(n.text)+'</div>')+
+ '<div class="nsel"><select data-nf="type">'+typeOpts(n.type)+'</select><select data-nf="owner">'+opts(D.owners,n.owner,"المسؤول...")+'</select><select data-nf="dept">'+opts(D.depts,n.dept,"الإدارة...")+'</select></div></div>';
+}
+function renderPoints(){
+ var s=cur(),h="",shown=0;
+ s.points.forEach(function(p,i){
+ var notes=p.notes.filter(function(n){return !active()||match(n)});
+ var titleHit=F.q&&!F.type&&!F.owner&&!F.dept&&(p.title||"").toLowerCase().indexOf(F.q.toLowerCase())>=0;
+ if(active()&&!notes.length&&!titleHit)return;
+ if(titleHit&&!notes.length)notes=p.notes;
+ shown++;
+ h+='<section class="pt" data-pid="'+p.id+'"><div class="pth"><button class="ib fold'+(p.collapsed?" c":"")+'" data-act="fold" title="طي / فتح">'+ic("chev")+'</button><span class="num">'+(i+1)+'</span><div class="fld"><input type="text" data-pt="title" value="'+esc(p.title)+'" placeholder="عنوان النقطة">'+micBtn()+'</div><button class="ib d" data-act="delPoint" title="حذف النقطة">'+ic("trash")+'</button></div>';
+ if(!p.collapsed){
+ h+='<div class="ptb">'+(notes.length?notes.map(function(n){return noteHtml(p,n)}).join(""):'<div class="empty">لا توجد ملاحظات بعد</div>')+
+ '<div class="addn"><label>إضافة ملاحظة / مهمة جديدة</label><div class="fld"><textarea data-new placeholder="اكتب نص الملحوظة أو المهمة..."></textarea>'+micBtn()+'</div>'+
+ '<div class="nsel" style="margin-top:8px"><select data-af="type">'+typeOpts("note")+'</select><select data-af="owner">'+opts(D.owners,"","المسؤول...")+'</select><select data-af="dept">'+opts(D.depts,"","الإدارة...")+'</select>'+
+ '<button class="btn p" data-act="addNote" style="flex:0 0 auto">'+ic("plus")+' إضافة</button></div></div></div>';
+ }
+ h+='</section>';
+ });
+ $("#points").innerHTML=shown?h:'<div class="card empty">'+(active()?"لا توجد نتائج مطابقة للتصفية الحالية":"لا توجد نقاط نقاش بعد، أضف أول نقطة من الأسفل")+'</div>';
+}
+function renderAll(){renderStatic();renderSessions();renderMeta();renderStats();renderFilters();renderPoints()}
+
+var resolver=null;
+function openModal(h){$("#modal").innerHTML='<div class="mb">'+h+'</div>';$("#modal").className="on"}
+function closeModal(){$("#modal").className="";$("#modal").innerHTML=""}
+function openSyncModal(){
+ var cfg=getCfg();
+ openModal('<h3>إعدادات المزامنة والأمان</h3>'+
+ '<p style="color:var(--muted);font-size:13px;margin-top:0">أدخل رابط تطبيق Google Apps Script والرمز السري الذي وضعته في Code.gs (يُحفظ محلياً في هذا الجهاز فقط ولا يُرفع على GitHub).</p>'+
+ '<label>رابط الـ Web App (URL)</label><input id="cfgUrl" type="url" value="'+esc(cfg.url||"")+'" placeholder="https://script.google.com/macros/s/.../exec" style="margin-bottom:10px">'+
+ '<label>الرمز السري (API Token)</label><input id="cfgToken" type="password" value="'+esc(cfg.token||"")+'" placeholder="أدخل الرمز السري" style="margin-bottom:14px">'+
+ '<div style="display:flex;gap:8px"><button class="btn p" data-act="saveSyncCfg">حفظ ومزامنة</button><button class="btn" data-act="closeModal">إلغاء</button></div>');
+}
+function ask(msg){return new Promise(function(res){resolver=res;openModal('<h3>تأكيد</h3><p>'+esc(msg)+'</p><div style="display:flex;gap:8px"><button class="btn d" data-act="cy">نعم، متابعة</button><button class="btn" data-act="cn">إلغاء</button></div>')})}
+function manageHtml(){
+ function col(key,title){return '<div><h4 style="margin:0 0 8px">'+title+'</h4><ul class="lst">'+D[key].map(function(x,i){return '<li><span>'+esc(x)+'</span><button class="ib d" data-act="rmItem" data-k="'+key+'" data-i="'+i+'">'+ic("x")+'</button></li>'}).join("")+'</ul><div class="fld"><input type="text" data-add="'+key+'" placeholder="إضافة...">'+'<button class="btn p" data-act="addItem" data-k="'+key+'">'+ic("plus")+'</button></div></div>'}
+ return '<h3>إدارة المسؤولين والإدارات</h3><div class="two">'+col("owners","المسؤولون")+col("depts","الإدارات")+'</div><div style="margin-top:14px"><button class="btn" data-act="closeModal">إغلاق</button></div>';
+}
+function refreshLists(){touch();saveNow();renderMeta();renderFilters();renderPoints()}
+
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,listening=false,vtarget=null,vbtn=null,lastFinalIdx=-1;
+function stopVoice(){
+ listening=false;
+ if(rec){try{rec.onend=null;rec.onresult=null;rec.onerror=null;rec.stop()}catch(e){}rec=null}
+ $("#vbar").className="";
+ if(vbtn){vbtn.classList.remove("rec");vbtn=null}
+ vtarget=null;lastFinalIdx=-1;
+}
+function startVoice(btn){
+ if(!SR){toast("المتصفح الحالي لا يدعم الإملاء الصوتي. استخدم Chrome أو Edge.",true);return}
+ var el=btn.parentNode?btn.parentNode.querySelector("input,textarea"):null;
+ if(!el)return;
+ var same=vbtn===btn;
+ stopVoice();
+ if(same)return;
+ vtarget=el;vbtn=btn;btn.classList.add("rec");listening=true;lastFinalIdx=-1;
+ rec=new SR();
+ rec.lang=$("#lang").value||"ar-EG";
+ rec.continuous=true;
+ rec.interimResults=true;
+ rec.onresult=function(e){
+ if(!vtarget||!document.body.contains(vtarget)){stopVoice();return}
+ var fin="",interim="";
+ for(var i=e.resultIndex;i<e.results.length;i++){
+ var r=e.results[i];
+ if(r.isFinal){if(i>lastFinalIdx){fin+=(fin?" ":"")+r[0].transcript.trim();lastFinalIdx=i}}
+ else{interim+=r[0].transcript}
+ }
+ if(fin){
+ var v=vtarget.value;
+ vtarget.value=v+(v&&!/\s$/.test(v)?" ":"")+fin;
+ vtarget.dispatchEvent(new Event("input",{bubbles:true}));
+ vtarget.focus();
+ }
+ $("#vtext").textContent=interim||"أستمع... تحدّث الآن";
+ };
+ rec.onerror=function(e){
+ if(e.error==="no-speech"||e.error==="aborted")return;
+ stopVoice();toast("خطأ في الإملاء الصوتي: "+e.error,true);
+ };
+ rec.onend=function(){
+ if(listening&&rec&&vtarget&&document.body.contains(vtarget)){lastFinalIdx=-1;try{rec.start()}catch(e){stopVoice()}}
+ else{stopVoice()}
+ };
+ try{el.focus();rec.start();$("#vtext").textContent="أستمع... تحدّث الآن";$("#vbar").className="on"}
+ catch(e){stopVoice();toast("تعذّر بدء الميكروفون.",true)}
+}
+
+function dl(content,name,mime){
+ var b=new Blob(["\ufeff",content],{type:mime+";charset=utf-8"}),a=document.createElement("a");
+ a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();
+ setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
+ toast("تم إنشاء الملف: "+name);
+}
+function fname(ext){return (cur().title||"اجتماع").replace(/[\/:*?"<>|]/g,"-").slice(0,40)+"."+ext}
+function exportDoc(){
+ var s=cur(),h='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:Arial,Tahoma;direction:rtl;text-align:right}table{border-collapse:collapse;width:100%;direction:rtl}td,th{border:1px solid #666;padding:6px;text-align:right}th{background:#e2e8f0}h1{color:#0f766e}</style></head><body dir="rtl"><h1>'+esc(s.title)+'</h1><table><tr><th>التاريخ</th><td>'+esc(s.date)+'</td><th>الحضور</th><td>'+esc(s.attendees)+'</td></tr></table>';
+ s.points.forEach(function(p,i){h+='<h2>'+(i+1)+'. '+esc(p.title)+'</h2>';if(p.notes.length){h+='<table><tr><th>#</th><th>النوع</th><th>الملاحظة</th><th>المسؤول</th><th>الإدارة</th><th>الحالة</th></tr>';p.notes.forEach(function(n,j){h+='<tr><td>'+(i+1)+'.'+(j+1)+'</td><td>'+esc((TYPES[n.type]||TYPES.note)[0])+'</td><td>'+esc(n.text)+'</td><td>'+esc(n.owner)+'</td><td>'+esc(n.dept)+'</td><td>'+(n.done?"تم التنفيذ":"قيد التنفيذ")+'</td></tr>'});h+='</table>'}});
+ dl(h+'</body></html>',fname("doc"),"application/msword");
+}
+function exportXls(){
+ var s=cur(),h='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body dir="rtl"><table border="1"><tr><th>الاجتماع</th><td colspan="6">'+esc(s.title)+'</td></tr><tr><th>رقم</th><th>النقطة</th><th>النوع</th><th>الملاحظة</th><th>المسؤول</th><th>الإدارة</th><th>الحالة</th></tr>';
+ s.points.forEach(function(p,i){p.notes.forEach(function(n){h+='<tr><td>'+(i+1)+'</td><td>'+esc(p.title)+'</td><td>'+esc((TYPES[n.type]||TYPES.note)[0])+'</td><td>'+esc(n.text)+'</td><td>'+esc(n.owner)+'</td><td>'+esc(n.dept)+'</td><td>'+(n.done?"تم التنفيذ":"قيد التنفيذ")+'</td></tr>'})});
+ dl(h+'</table></body></html>',fname("xls"),"application/vnd.ms-excel");
+}
+function backup(){dl(JSON.stringify(D,null,2),"نسخة-احتياطية-"+today()+".json","application/json")}
+function readForm(box){var o={text:box.querySelector("[data-new]").value.trim()};box.querySelectorAll("[data-af]").forEach(function(s){o[s.dataset.af]=s.value});return o}
+
+document.addEventListener("click",function(e){
+ var b=e.target.closest("[data-act]");if(!b)return;
+ var a=b.dataset.act,pe=b.closest("[data-pid]"),ne=b.closest("[data-nid]"),p=pe?pt(pe.dataset.pid):null,n=(p&&ne)?nt(p,ne.dataset.nid):null,s=cur();
+ switch(a){
+ case "mic":startVoice(b);break;
+ case "stopVoice":stopVoice();break;
+ case "syncSettings":openSyncModal();break;
+ case "saveSyncCfg":
+ var u=$("#cfgUrl").value.trim(),tk=$("#cfgToken").value.trim();
+ saveCfg({url:u,token:tk});closeModal();pullCloud(false);break;
+ case "syncNow":pullCloud(false);break;
+ case "sess":stopVoice();D.currentId=b.dataset.id;editN=null;saveNow(true);renderSessions();renderMeta();renderStats();renderPoints();break;
+ case "newSess":stopVoice();editN=null;var ns={id:uid(),title:"اجتماع جديد",date:today(),attendees:"",updatedAt:Date.now(),points:[]};D.sessions.push(ns);D.currentId=ns.id;clearFilters();saveNow();renderSessions();renderMeta();renderStats();renderPoints();toast("تم إنشاء اجتماع جديد");break;
+ case "delSess":
+ if(D.sessions.length<2){toast("لا يمكن حذف الاجتماع الوحيد المتبقي",true);break}
+ ask('حذف الاجتماع "'+(s.title||"")+'" نهائياً؟').then(function(ok){if(!ok)return;stopVoice();editN=null;D.sessions=D.sessions.filter(function(x){return x.id!==s.id});D.currentId=D.sessions[0].id;saveNow();renderSessions();renderMeta();renderStats();renderPoints();toast("تم حذف الاجتماع")});break;
+ case "addPoint":
+ var inp=$("#newPt"),t=inp.value.trim();if(!t){toast("اكتب عنوان النقطة أولاً",true);inp.focus();break}
+ stopVoice();if(active()){clearFilters()}
+ s.points.push({id:uid(),title:t,collapsed:false,notes:[]});touch();inp.value="";saveNow();renderStats();renderPoints();toast("تمت إضافة النقطة");break;
+ case "fold":stopVoice();p.collapsed=!p.collapsed;saveNow(true);renderPoints();break;
+ case "delPoint":ask("حذف هذه النقطة وجميع ملاحظاتها؟").then(function(ok){if(!ok)return;stopVoice();s.points=s.points.filter(function(x){return x!==p});touch();saveNow();renderStats();renderPoints();toast("تم حذف النقطة")});break;
+ case "addNote":
+ var box=b.closest(".addn"),f=readForm(box);if(!f.text){toast("اكتب نص الملحوظة أولاً",true);box.querySelector("[data-new]").focus();break}
+ stopVoice();if(active()){clearFilters()}
+ p.notes.push({id:uid(),text:f.text,type:f.type||"note",owner:f.owner||"",dept:f.dept||"",done:false});touch();saveNow();renderStats();renderPoints();toast("تمت إضافة الملحوظة");break;
+ case "toggle":n.done=!n.done;touch();saveNow();renderPoints();break;
+ case "editNote":stopVoice();editN=editN===n.id?null:n.id;renderPoints();break;
+ case "saveNote":var v=ne.querySelector("[data-edit]").value.trim();if(!v){toast("النص فارغ",true);break}stopVoice();n.text=v;editN=null;touch();saveNow();renderPoints();toast("تم حفظ التعديل");break;
+ case "cancelNote":stopVoice();editN=null;renderPoints();break;
+ case "delNote":ask("حذف هذه الملحوظة؟").then(function(ok){if(!ok)return;stopVoice();p.notes=p.notes.filter(function(x){return x!==n});touch();saveNow();renderStats();renderPoints();toast("تم حذف الملحوظة")});break;
+ case "clearF":clearFilters();renderPoints();break;
+ case "manage":openModal(manageHtml());break;
+ case "closeModal":closeModal();break;
+ case "cy":closeModal();if(resolver){resolver(true);resolver=null}break;
+ case "cn":closeModal();if(resolver){resolver(false);resolver=null}break;
+ case "addItem":
+ var k=b.dataset.k,ii=document.querySelector('[data-add="'+k+'"]'),val=ii.value.trim();
+ if(!val)break;if(D[k].indexOf(val)>=0){toast("الاسم موجود مسبقاً",true);break}
+ D[k].push(val);refreshLists();openModal(manageHtml());break;
+ case "rmItem":D[b.dataset.k].splice(+b.dataset.i,1);refreshLists();openModal(manageHtml());break;
+ case "exportDoc":exportDoc();break;
+ case "exportXls":exportXls();break;
+ case "backup":backup();break;
+ case "restore":$("#file").click();break;
+ }
+});
+document.addEventListener("keydown",function(e){
+ if(e.key!=="Enter")return;var t=e.target;
+ if(t.id==="newPt"){e.preventDefault();document.querySelector('[data-act="addPoint"]').click()}
+ else if(t.dataset&&t.dataset.add){e.preventDefault();t.parentNode.querySelector('[data-act="addItem"]').click()}
+});
+document.addEventListener("input",function(e){
+ var t=e.target,s=cur();
+ if(t.id==="appName"){D.appName=t.value;document.title=t.value||"مدوّن الاجتماعات";touch();saveNow()}
+ else if(t.dataset.f){s[t.dataset.f]=t.value;touch();saveNow();if(t.dataset.f==="title")renderSessions()}
+ else if(t.dataset.pt){var pe=t.closest("[data-pid]");pt(pe.dataset.pid).title=t.value;touch();saveNow()}
+ else if(t.id==="q"){F.q=t.value;renderPoints()}
+});
+document.addEventListener("change",function(e){
+ var t=e.target;
+ if(t.id==="lang"){D.lang=t.value;saveNow(true)}
+ else if(t.id==="pick"){if(!t.value)return;var s=cur();s.attendees=(s.attendees?s.attendees.replace(/[،,\s]+$/,"")+"، ":"")+t.value;touch();saveNow();renderMeta()}
+ else if(t.id==="fType"){F.type=t.value;renderPoints()}
+ else if(t.id==="fOwner"){F.owner=t.value;renderPoints()}
+ else if(t.id==="fDept"){F.dept=t.value;renderPoints()}
+ else if(t.dataset.nf){var pe=t.closest("[data-pid]"),ne=t.closest("[data-nid]"),p=pt(pe.dataset.pid),n=nt(p,ne.dataset.nid);n[t.dataset.nf]=t.value;touch();saveNow();if(t.dataset.nf==="type"){renderStats();renderPoints()}}
+ else if(t.id==="file"){
+ var f=t.files[0];if(!f)return;var r=new FileReader();
+ r.onload=function(){try{var d=JSON.parse(r.result);if(!valid(d))throw new Error("ملف غير صالح");D=d;touch();saveNow();editN=null;renderAll();toast("تمت استعادة النسخة الاحتياطية")}catch(x){toast("تعذّرت الاستعادة: "+x.message,true)}t.value=""};
+ r.readAsText(f);
+ }
+});
+$("#modal").addEventListener("click",function(e){if(e.target.id==="modal"&&!resolver)closeModal()});
+
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){})}
+load();renderAll();pullCloud(true);
+})();
+</script>
+</body>
+</html>
